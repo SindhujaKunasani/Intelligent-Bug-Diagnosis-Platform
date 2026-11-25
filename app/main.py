@@ -4,10 +4,13 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from .core import Retrieval, clean_text, get_submission, init_db, save_submission
+from .agents import orchestrate
+from .analysis_store import init_analysis_db, save_analysis, get_analysis
 
-app = FastAPI(title='Intelligent Bug Diagnosis — Milestone 1', version='0.1.0')
+app = FastAPI(title='Intelligent Bug Diagnosis — Milestone 1', version='0.2.0')
 app.mount('/static', StaticFiles(directory=Path(__file__).parent / 'static'), name='static')
 init_db()
+init_analysis_db()
 _retrieval = None
 ALLOWED = {'.txt', '.log', '.json', '.csv', '.md'}
 MAX_FILE = 2 * 1024 * 1024
@@ -33,7 +36,7 @@ def home():
 
 @app.get('/api/health')
 def health():
-    return {'status': 'ok', 'milestone': 1}
+    return {'status': 'ok', 'milestone': 2}
 
 
 @app.post('/api/bugs', status_code=201)
@@ -62,7 +65,9 @@ async def create_bug(title: str = Form(...), description: str = Form(''),
     if sum(map(len, (description, stack_trace, error_logs))) > MAX_TEXT:
         raise HTTPException(413, 'Combined text is too large (150,000 characters)')
     bug_id = save_submission(title, description, stack_trace, error_logs, filename)
-    return {'id': bug_id, 'message': 'Bug submitted and stored successfully'}
+    context = orchestrate(get_submission(bug_id))
+    save_analysis(bug_id, context)
+    return {'id': bug_id, 'message': 'Bug submitted and analyzed', 'analysis': context}
 
 
 @app.get('/api/bugs/{bug_id}')
@@ -81,3 +86,23 @@ def search(body: SearchBody):
         raise HTTPException(503, 'Retrieval unavailable. Check embedding model and vector store installation.') from exc
     return {'results': hits, 'count': len(hits),
             'notice': 'Similarity is evidence for review, not an automatic confirmed duplicate or fix.'}
+
+
+@app.get('/api/bugs/{bug_id}/analysis')
+def read_analysis(bug_id: int):
+    if not get_submission(bug_id):
+        raise HTTPException(404, 'Bug not found')
+    result = get_analysis(bug_id)
+    if result is None:
+        raise HTTPException(404, 'No analysis available for this bug')
+    return result
+
+
+@app.post('/api/bugs/{bug_id}/analyze')
+def reanalyze_bug(bug_id: int):
+    bug = get_submission(bug_id)
+    if not bug:
+        raise HTTPException(404, 'Bug not found')
+    result = orchestrate(bug)
+    save_analysis(bug_id, result)
+    return result

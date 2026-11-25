@@ -1,0 +1,16 @@
+case_id,title,description,stack_trace,error_logs,expected_severity,expected_priority,expected_component,expected_exception_type,expected_failure_file
+1,Production database outage,Production is down due to data corruption,,,Critical,P0,Database,,
+2,Cosmetic color issue,Minor color mismatch on homepage,,,Low,P3,Frontend/UI,,
+3,Login fails,Authentication login failure blocks users,,,High,P1,Authentication,,
+4,Database crash,App crashes when database initializes,"Traceback (most recent call last):
+  File ""db.py"", line 41, in connect
+    raise ValueError('failed')
+ValueError: failed",,High,P1,Database,ValueError,db.py
+5,Backend exception,API failed with an exception,"java.lang.NullPointerException: missing user
+ at org.app.Main.run(Main.java:22)",,High,P1,API/Backend,java.lang.NullPointerException,Main.java
+6,Layout typo,Typo in UI heading,,,Low,P3,Frontend/UI,,
+7,Login UI spacing,Minor spacing issue on login page,,,Low,P3,Frontend/UI,,
+8,Server timeout,API request timeout,,,High,P1,API/Backend,,
+9,Frontend TypeError,React browser crashes,"TypeError: undefined value
+ at render (src/app.js:17:4)",,High,P1,Frontend/UI,TypeError,src/app.js
+10,File upload broken,Upload not working,,,Medium,P2,File/Storage,,
