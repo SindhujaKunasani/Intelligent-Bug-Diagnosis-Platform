@@ -4,7 +4,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from .core import Retrieval, clean_text, get_submission, init_db, save_submission
-from .agents import orchestrate
+from .milestone3_agents import orchestrate
 from .analysis_store import init_analysis_db, save_analysis, get_analysis
 
 app = FastAPI(title='Intelligent Bug Diagnosis — Milestone 1', version='0.2.0')
@@ -65,7 +65,7 @@ async def create_bug(title: str = Form(...), description: str = Form(''),
     if sum(map(len, (description, stack_trace, error_logs))) > MAX_TEXT:
         raise HTTPException(413, 'Combined text is too large (150,000 characters)')
     bug_id = save_submission(title, description, stack_trace, error_logs, filename)
-    context = orchestrate(get_submission(bug_id))
+    context = orchestrate(get_submission(bug_id), retrieval())
     save_analysis(bug_id, context)
     return {'id': bug_id, 'message': 'Bug submitted and analyzed', 'analysis': context}
 
@@ -103,6 +103,6 @@ def reanalyze_bug(bug_id: int):
     bug = get_submission(bug_id)
     if not bug:
         raise HTTPException(404, 'Bug not found')
-    result = orchestrate(bug)
+    result = orchestrate(bug, retrieval())
     save_analysis(bug_id, result)
     return result
