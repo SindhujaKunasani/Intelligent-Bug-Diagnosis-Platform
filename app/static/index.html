@@ -1,6 +1,150 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BugLens | Intelligent Bug Diagnosis</title><style>
 :root{font-family:Inter,system-ui,Arial,sans-serif;color:#e6eafa;background:#0b1020}*{box-sizing:border-box}body{margin:0}header{border-bottom:1px solid #25304a;padding:20px max(24px,calc((100% - 1050px)/2));display:flex;align-items:center;justify-content:space-between;background:#111a30}.brand{font-size:23px;font-weight:800;letter-spacing:-.7px}.brand span{color:#7caaff}.tag{font-size:12px;color:#9bb6ff;background:#1a2d50;padding:7px 12px;border-radius:30px}main{max-width:1050px;margin:42px auto;padding:0 20px}h1{font-size:34px;letter-spacing:-1px;margin-bottom:10px}p{color:#a6b3cf;line-height:1.6}.grid{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:30px}.card{background:#151e33;border:1px solid #2c3751;border-radius:16px;padding:24px;box-shadow:0 15px 30px #070d1a44}h2{font-size:20px;margin:0 0 8px}label{font-size:13px;color:#ccd7eb;display:block;margin-top:17px;margin-bottom:7px}input,textarea{width:100%;border:1px solid #374561;border-radius:8px;background:#0d1629;color:#f1f5ff;font:inherit;font-size:14px;padding:12px;resize:vertical}textarea{min-height:80px}textarea.logs{min-height:120px}button{width:100%;border:0;background:#6b97fd;color:#081023;font:inherit;font-weight:750;border-radius:9px;padding:13px;margin-top:20px;cursor:pointer}button:hover{background:#8fb0ff}button:disabled{opacity:.55;cursor:wait}.small{font-size:12px}#submission-status,#search-status{margin-top:15px;font-size:13px;overflow-wrap:anywhere}.success{color:#79dfaf}.error{color:#ff9fa8}.hit{padding:13px 0;border-bottom:1px solid #2c3751}.hit strong{color:#f4f6ff}.score{color:#a5c2ff;float:right}.meta{font-size:12px;color:#93a3c3;padding-top:6px}.excerpt{font-size:13px;color:#c1cae0;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}footer{text-align:center;margin:35px 0;color:#8491aa;font-size:12px}@media(max-width:800px){.grid{grid-template-columns:1fr}h1{font-size:27px}header{padding:20px}}
-</style></head><body><header><div class="brand">◈ Bug<span>Lens</span></div><span class="tag">Milestone 2 · Agent Analysis</span></header><main><h1>Find the signal in every bug.</h1><p>Submit a bug report, preserve stack traces, and search for related historical defects. Triage and log-analysis agents run automatically upon submission. Root-cause and remediation agents are planned for future milestones.</p><div class="grid"><section class="card"><h2>Submit a bug</h2><p class="small">Saved to SQLite with a generated bug ID.</p><form id="bug-form"><label for="title">Bug title *</label><input id="title" name="title" required maxlength="300" placeholder="Login fails with NullPointerException"><label for="description">Bug description</label><textarea name="description" placeholder="What happened? What should happen? Steps to reproduce..."></textarea><label for="stack_trace">Stack trace</label><textarea class="logs" name="stack_trace" placeholder="Paste exception and call stack..."></textarea><label for="error_logs">Error logs</label><textarea name="error_logs" placeholder="Paste application or service logs..."></textarea><label for="file">Attach file (.txt, .log, .json, .csv, .md, max 2 MB)</label><input id="file" type="file" name="file" accept=".txt,.log,.json,.csv,.md"><button id="submit" type="submit">Save bug report</button><div id="submission-status" role="status"></div><div id="analysis-results" aria-live="polite"></div></form></section><section class="card"><h2>Search historical defects</h2><p class="small">Cosine-based semantic retrieval with one result per historical bug.</p><form id="search-form"><label for="query">Describe an issue or paste an error</label><textarea id="query" class="logs" required minlength="3" placeholder="Database connection timeout after login..."></textarea><button id="search" type="submit">Find similar bugs</button></form><div id="search-status" role="status"></div><div id="results"></div></section></div></main><footer>BugLens · Research prototype · Not a production diagnostic service</footer><script>
+.section{margin-top:28px}
+.section-card{background:#151e33;border:1px solid #2c3751;border-radius:16px;padding:24px;margin-top:20px}
+.section-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.filters{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:18px 0}
+.filters label{margin-top:0}
+.filters select,.filters input{width:100%;border:1px solid #374561;border-radius:8px;background:#0d1629;color:#f1f5ff;font:inherit;font-size:14px;padding:11px}
+.filters button,.secondary-button{margin-top:0}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:18px 0}
+.stat{background:#0d1629;border:1px solid #2c3751;border-radius:10px;padding:15px}
+.stat strong{display:block;font-size:25px;color:#91b4ff}
+.stat span{font-size:12px;color:#a6b3cf}
+.chart-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.chart{background:#0d1629;border:1px solid #2c3751;border-radius:10px;padding:16px;min-width:0}
+.chart h3{font-size:15px;margin:0 0 14px}
+.bar-row{display:grid;grid-template-columns:minmax(80px,1fr) 2fr 30px;gap:9px;align-items:center;margin:11px 0;font-size:12px}
+.bar-label{overflow-wrap:anywhere;color:#cbd5e8}
+.bar-track{height:9px;background:#26334d;border-radius:10px;overflow:hidden}
+.bar-fill{height:100%;background:#729cff;border-radius:10px}
+.bar-count{text-align:right;color:#dce6ff}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+.form-grid .full{grid-column:1/-1}
+.check-row{display:flex;align-items:center;gap:10px;margin-top:18px;color:#ccd7eb;font-size:13px}
+.check-row input{width:auto}
+.candidate{border:1px solid #2c3751;background:#0d1629;border-radius:10px;padding:15px;margin-top:12px}
+.candidate h3{margin:0 0 8px;font-size:15px}
+.status-pill{display:inline-block;border-radius:20px;padding:4px 9px;background:#26334d;color:#bcd0ff;font-size:11px}
+.status-pill.approved{background:#153b32;color:#83e0b5}
+.empty{color:#93a3c3;font-size:13px;padding:10px 0}
+@media(max-width:800px){.filters,.chart-grid,.stats,.form-grid{grid-template-columns:1fr}.form-grid .full{grid-column:auto}}
+</style></head><body><header><div class="brand">◈ Bug<span>Lens</span></div><span class="tag">Milestone 4 · Analytics & Knowledge Growth</span></header><main><h1>Find the signal in every bug.</h1><p>Submit bug reports, retrieve related historical defects, and generate automated triage, log analysis, root-cause hypotheses, duplicate detection, and remediation recommendations. Explore defect patterns and grow the knowledge base with approved, confirmed fixes.</p><div class="grid"><section class="card"><h2>Submit a bug</h2><p class="small">Saved to SQLite with a generated bug ID.</p><form id="bug-form"><label for="title">Bug title *</label><input id="title" name="title" required maxlength="300" placeholder="Login fails with NullPointerException"><label for="description">Bug description</label><textarea name="description" placeholder="What happened? What should happen? Steps to reproduce..."></textarea><label for="stack_trace">Stack trace</label><textarea class="logs" name="stack_trace" placeholder="Paste exception and call stack..."></textarea><label for="error_logs">Error logs</label><textarea name="error_logs" placeholder="Paste application or service logs..."></textarea><label for="file">Attach file (.txt, .log, .json, .csv, .md, max 2 MB)</label><input id="file" type="file" name="file" accept=".txt,.log,.json,.csv,.md"><button id="submit" type="submit">Save bug report</button><div id="submission-status" role="status"></div><div id="analysis-results" aria-live="polite"></div></form></section><section class="card"><h2>Search historical defects</h2><p class="small">Cosine-based semantic retrieval with one result per historical bug.</p><form id="search-form"><label for="query">Describe an issue or paste an error</label><textarea id="query" class="logs" required minlength="3" placeholder="Database connection timeout after login..."></textarea><button id="search" type="submit">Find similar bugs</button></form><div id="search-status" role="status"></div><div id="results"></div></section></div>
+
+<section class="section section-card">
+    <div class="section-heading">
+        <div>
+            <h2>Defect Analytics Dashboard</h2>
+            <p class="small">Explore patterns across submitted bugs and their saved agent analyses.</p>
+        </div>
+        <button type="button" id="refresh-analytics" style="width:auto">Refresh analytics</button>
+    </div>
+
+    <div class="filters">
+        <div>
+            <label for="filter-severity">Severity</label>
+            <select id="filter-severity">
+                <option value="">All severities</option>
+                <option>Critical</option>
+                <option>High</option>
+                <option>Medium</option>
+                <option>Low</option>
+            </select>
+        </div>
+        <div>
+            <label for="filter-component">Component</label>
+            <input id="filter-component" placeholder="e.g. Database">
+        </div>
+        <div>
+            <label for="filter-start">Start date</label>
+            <input id="filter-start" type="date">
+        </div>
+        <div>
+            <label for="filter-end">End date</label>
+            <input id="filter-end" type="date">
+        </div>
+    </div>
+
+    <div id="analytics-status" class="small" role="status"></div>
+    <div id="analytics-summary" class="stats"></div>
+
+    <div class="chart-grid">
+        <div class="chart">
+            <h3>Severity distribution</h3>
+            <div id="chart-severity"></div>
+        </div>
+        <div class="chart">
+            <h3>Component distribution</h3>
+            <div id="chart-component"></div>
+        </div>
+        <div class="chart">
+            <h3>Exception types</h3>
+            <div id="chart-exception"></div>
+        </div>
+        <div class="chart">
+            <h3>Duplicate classification</h3>
+            <div id="chart-duplicate"></div>
+        </div>
+        <div class="chart">
+            <h3>Root-cause hypotheses</h3>
+            <div id="chart-root"></div>
+        </div>
+        <div class="chart">
+            <h3>Daily bug submissions</h3>
+            <div id="chart-daily"></div>
+        </div>
+    </div>
+    <p class="small">Root-cause values are agent-generated hypotheses, not verified ground truth. Analytics depend on the analyses saved for submitted bugs.</p>
+</section>
+
+<section class="section section-card">
+    <h2>Knowledge Base Growth</h2>
+    <p class="small">Submit resolved defects with confirmed fixes. A candidate is not added to the searchable knowledge base until you approve it.</p>
+
+    <form id="kb-form">
+        <div class="form-grid">
+            <div class="full">
+                <label for="kb-title">Bug title *</label>
+                <input id="kb-title" required minlength="3" maxlength="300" placeholder="Database connection failure">
+            </div>
+            <div class="full">
+                <label for="kb-description">Description *</label>
+                <textarea id="kb-description" required minlength="5" placeholder="Describe the problem and its symptoms"></textarea>
+            </div>
+            <div>
+                <label for="kb-component">Component *</label>
+                <input id="kb-component" required minlength="2" placeholder="Database">
+            </div>
+            <div>
+                <label for="kb-error">Error / exception *</label>
+                <input id="kb-error" required minlength="2" placeholder="ConnectionTimeoutError">
+            </div>
+            <div class="full">
+                <label for="kb-root">Root cause *</label>
+                <textarea id="kb-root" required minlength="5" placeholder="Explain the confirmed technical cause"></textarea>
+            </div>
+            <div class="full">
+                <label for="kb-resolution">Resolution / confirmed fix *</label>
+                <textarea id="kb-resolution" required minlength="5" placeholder="Describe the fix that resolved the defect"></textarea>
+            </div>
+        </div>
+
+        <label class="check-row">
+            <input type="checkbox" id="kb-confirmed" required>
+            I confirm that this fix has been tested and resolved the defect.
+        </label>
+        <button type="submit" id="kb-submit">Submit knowledge-base candidate</button>
+    </form>
+
+    <div id="kb-status" class="small" role="status"></div>
+    <div class="section-heading" style="margin-top:25px">
+        <h2>Submitted candidates</h2>
+        <button type="button" id="refresh-candidates" style="width:auto">Refresh list</button>
+    </div>
+    <div id="kb-candidates"></div>
+</section>
+
+</main><footer>BugLens · Research prototype · Not a production diagnostic service</footer><script>
 const escapeHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 function showAnalysis(a) {
@@ -130,4 +274,249 @@ function showAnalysis(a) {
 const setStatus=(id,msg,ok)=>{const el=document.getElementById(id);el.textContent=msg;el.className=ok?'success':'error'};
 document.getElementById('bug-form').addEventListener('submit',async(e)=>{e.preventDefault();const btn=document.getElementById('submit');btn.disabled=true;try{const r=await fetch('/api/bugs',{method:'POST',body:new FormData(e.target)});const d=await r.json();if(!r.ok)throw Error(JSON.stringify(d.detail||'Submission failed'));setStatus('submission-status',`Saved successfully — Bug ID #${d.id}`,true);showAnalysis(d.analysis);e.target.reset()}catch(err){setStatus('submission-status',err.message,false)}finally{btn.disabled=false}});
 document.getElementById('search-form').addEventListener('submit',async(e)=>{e.preventDefault();const btn=document.getElementById('search');btn.disabled=true;document.getElementById('results').replaceChildren();try{const query=document.getElementById('query').value;const r=await fetch('/api/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query,top_k:5})});const d=await r.json();if(!r.ok)throw Error(JSON.stringify(d.detail||'Search failed'));setStatus('search-status',d.results.length?`${d.results.length} related historical bugs (similarity is not proof of duplication)`:'No matches. First ingest a historical defect CSV.',true);document.getElementById('results').innerHTML=d.results.map(x=>`<div class="hit"><strong>${escapeHtml(x.title||x.bug_id)}</strong><span class="score">${Math.round(x.similarity*100)}% similarity</span><div class="meta">${escapeHtml(x.source)} · ${escapeHtml(x.bug_id)} · ${escapeHtml(x.section)} · ${escapeHtml(x.status)}</div><div class="excerpt">${escapeHtml(x.excerpt)}</div>${x.url&&/^https?:\/\//i.test(x.url)?`<a href="${escapeHtml(x.url)}" target="_blank" rel="noopener noreferrer" style="color:#91b4ff">View source issue</a>`:''}</div>`).join('')}catch(err){setStatus('search-status',err.message,false)}finally{btn.disabled=false}});
-</script></body></html>
+// ---------- Milestone 4: Analytics Dashboard ----------
+
+function renderBars(elementId, items) {
+    const node = document.getElementById(elementId);
+
+    if (!items || !items.length) {
+        node.innerHTML = '<div class="empty">No data available yet.</div>';
+        return;
+    }
+
+    const max = Math.max(...items.map(x => Number(x.count) || 0), 1);
+
+    node.innerHTML = items.map(item => {
+        const count = Number(item.count) || 0;
+        const width = Math.max(0, Math.min(100, count / max * 100));
+
+        return `
+            <div class="bar-row">
+                <span class="bar-label">${escapeHtml(item.name)}</span>
+                <div class="bar-track">
+                    <div class="bar-fill" style="width:${width}%"></div>
+                </div>
+                <span class="bar-count">${count}</span>
+            </div>
+        `;
+    }).join('');
+}
+
+async function loadAnalytics() {
+    const status = document.getElementById('analytics-status');
+    status.textContent = 'Loading analytics...';
+
+    const params = new URLSearchParams();
+
+    const severity = document.getElementById('filter-severity').value;
+    const component = document.getElementById('filter-component').value.trim();
+    const start = document.getElementById('filter-start').value;
+    const end = document.getElementById('filter-end').value;
+
+    if (severity) params.set('severity', severity);
+    if (component) params.set('component', component);
+    if (start) params.set('start_date', start);
+    if (end) params.set('end_date', end);
+
+    try {
+        const response = await fetch('/api/analytics?' + params.toString());
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw Error(JSON.stringify(data.detail || 'Analytics request failed'));
+        }
+
+        document.getElementById('analytics-summary').innerHTML = `
+            <div class="stat">
+                <strong>${Number(data.total_bugs) || 0}</strong>
+                <span>Total bugs in current filter</span>
+            </div>
+            <div class="stat">
+                <strong>${(data.severity_distribution || []).length}</strong>
+                <span>Severity categories</span>
+            </div>
+            <div class="stat">
+                <strong>${(data.component_distribution || []).length}</strong>
+                <span>Components identified</span>
+            </div>
+        `;
+
+        renderBars('chart-severity', data.severity_distribution);
+        renderBars('chart-component', data.component_distribution);
+        renderBars('chart-exception', data.exception_distribution);
+        renderBars('chart-duplicate', data.duplicate_distribution);
+        renderBars('chart-root', data.root_cause_distribution);
+        renderBars('chart-daily', data.daily_submissions);
+
+        status.textContent = 'Analytics updated successfully.';
+        status.className = 'small success';
+    } catch (error) {
+        status.textContent = error.message;
+        status.className = 'small error';
+    }
+}
+
+document.getElementById('refresh-analytics')
+    .addEventListener('click', loadAnalytics);
+
+document.getElementById('filter-severity')
+    .addEventListener('change', loadAnalytics);
+
+document.getElementById('filter-component')
+    .addEventListener('change', loadAnalytics);
+
+document.getElementById('filter-start')
+    .addEventListener('change', loadAnalytics);
+
+document.getElementById('filter-end')
+    .addEventListener('change', loadAnalytics);
+
+
+// ---------- Milestone 4: Knowledge Base Growth ----------
+
+async function loadCandidates() {
+    const node = document.getElementById('kb-candidates');
+    node.innerHTML = '<div class="empty">Loading candidates...</div>';
+
+    try {
+        const response = await fetch('/api/knowledge-base/candidates');
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw Error(JSON.stringify(data.detail || 'Could not load candidates'));
+        }
+
+        const candidates = data.candidates || [];
+
+        if (!candidates.length) {
+            node.innerHTML = '<div class="empty">No candidates submitted yet.</div>';
+            return;
+        }
+
+        node.innerHTML = candidates.map(candidate => {
+            const approved = candidate.status === 'approved';
+
+            return `
+                <div class="candidate">
+                    <div class="section-heading">
+                        <h3>${escapeHtml(candidate.title)}</h3>
+                        <span class="status-pill ${approved ? 'approved' : ''}">
+                            ${escapeHtml(candidate.status)}
+                        </span>
+                    </div>
+                    <div class="meta">
+                        Candidate #${Number(candidate.id)} ·
+                        Component: ${escapeHtml(candidate.component)}
+                    </div>
+                    <div class="meta">
+                        Confirmed fix: ${candidate.confirmed_fix ? 'Yes' : 'No'}
+                    </div>
+                    ${approved ? '' : `
+                        <button type="button"
+                            class="approve-candidate"
+                            data-id="${Number(candidate.id)}"
+                            style="width:auto">
+                            Approve and index
+                        </button>
+                    `}
+                </div>
+            `;
+        }).join('');
+    } catch (error) {
+        node.innerHTML = `<div class="error">${escapeHtml(error.message)}</div>`;
+    }
+}
+
+document.getElementById('kb-form').addEventListener('submit', async event => {
+    event.preventDefault();
+
+    const button = document.getElementById('kb-submit');
+    const status = document.getElementById('kb-status');
+    button.disabled = true;
+    status.textContent = 'Submitting candidate...';
+
+    const payload = {
+        title: document.getElementById('kb-title').value.trim(),
+        description: document.getElementById('kb-description').value.trim(),
+        component: document.getElementById('kb-component').value.trim(),
+        error: document.getElementById('kb-error').value.trim(),
+        root_cause: document.getElementById('kb-root').value.trim(),
+        resolution: document.getElementById('kb-resolution').value.trim(),
+        confirmed_fix: document.getElementById('kb-confirmed').checked
+    };
+
+    try {
+        const response = await fetch('/api/knowledge-base/candidates', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(payload)
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw Error(JSON.stringify(data.detail || 'Candidate submission failed'));
+        }
+
+        status.textContent = data.message || 'Candidate submitted.';
+        status.className = 'small success';
+
+        event.target.reset();
+        await loadCandidates();
+    } catch (error) {
+        status.textContent = error.message;
+        status.className = 'small error';
+    } finally {
+        button.disabled = false;
+    }
+});
+
+document.getElementById('kb-candidates').addEventListener('click', async event => {
+    const button = event.target.closest('.approve-candidate');
+    if (!button) return;
+
+    const candidateId = Number(button.dataset.id);
+
+    if (!Number.isInteger(candidateId) || candidateId <= 0) return;
+
+    if (!confirm('Approve this confirmed fix and add it to the searchable knowledge base?')) {
+        return;
+    }
+
+    button.disabled = true;
+    button.textContent = 'Indexing...';
+
+    const status = document.getElementById('kb-status');
+
+    try {
+        const response = await fetch(
+            `/api/knowledge-base/candidates/${candidateId}/approve`,
+            {method: 'POST'}
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw Error(JSON.stringify(data.detail || 'Approval failed'));
+        }
+
+        status.textContent = data.message || 'Candidate approved and indexed.';
+        status.className = 'small success';
+
+        await loadCandidates();
+    } catch (error) {
+        status.textContent = error.message;
+        status.className = 'small error';
+        button.disabled = false;
+        button.textContent = 'Approve and index';
+    }
+});
+
+document.getElementById('refresh-candidates')
+    .addEventListener('click', loadCandidates);
+
+
+// Load Milestone 4 data when the page opens.
+loadAnalytics();
+loadCandidates();
+ </script></body></html>

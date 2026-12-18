@@ -6,11 +6,19 @@ from pydantic import BaseModel, Field
 from .core import Retrieval, clean_text, get_submission, init_db, save_submission
 from .milestone3_agents import orchestrate
 from .analysis_store import init_analysis_db, save_analysis, get_analysis
+from .milestone4 import (
+    init_milestone4_db,
+    get_analytics,
+    submit_kb_candidate,
+    list_kb_candidates,
+    approve_kb_candidate
+)
 
 app = FastAPI(title='Intelligent Bug Diagnosis — Milestone 1', version='0.2.0')
 app.mount('/static', StaticFiles(directory=Path(__file__).parent / 'static'), name='static')
 init_db()
 init_analysis_db()
+init_milestone4_db()
 _retrieval = None
 ALLOWED = {'.txt', '.log', '.json', '.csv', '.md'}
 MAX_FILE = 2 * 1024 * 1024
@@ -27,6 +35,14 @@ def retrieval():
 class SearchBody(BaseModel):
     query: str = Field(min_length=3, max_length=10000)
     top_k: int = Field(default=5, ge=1, le=20)
+class KBCandidate(BaseModel):
+    title: str = Field(min_length=3, max_length=300)
+    description: str = Field(min_length=5)
+    component: str = Field(min_length=2)
+    error: str = Field(min_length=2)
+    root_cause: str = Field(min_length=5)
+    resolution: str = Field(min_length=5)
+    confirmed_fix: bool
 
 
 @app.get('/')
@@ -36,7 +52,7 @@ def home():
 
 @app.get('/api/health')
 def health():
-    return {'status': 'ok', 'milestone': 2}
+    return {'status': 'ok', 'milestone': 4}
 
 
 @app.post('/api/bugs', status_code=201)
@@ -106,3 +122,38 @@ def reanalyze_bug(bug_id: int):
     result = orchestrate(bug, retrieval())
     save_analysis(bug_id, result)
     return result
+@app.get('/api/analytics')
+def analytics(
+    severity: str | None = None,
+    component: str | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None
+):
+    return get_analytics(severity, component, start_date, end_date)
+
+
+@app.get('/api/knowledge-base/candidates')
+def knowledge_base_candidates():
+    return {'candidates': list_kb_candidates()}
+
+
+@app.post('/api/knowledge-base/candidates', status_code=201)
+def create_kb_candidate(body: KBCandidate):
+    try:
+        return submit_kb_candidate(body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+
+
+@app.post('/api/knowledge-base/candidates/{candidate_id}/approve')
+def approve_kb(candidate_id: int):
+    try:
+        return approve_kb_candidate(candidate_id, retrieval())
+    except KeyError as exc:
+        raise HTTPException(404, str(exc))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    except Exception as exc:
+        raise HTTPException(
+            503, 'Knowledge-base indexing failed. Check the retrieval system.'
+        ) from exc
